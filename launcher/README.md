@@ -5,12 +5,14 @@ Small WinForms window with a progress bar that keeps `Clinic-App.exe` up to date
 - **Repo:** https://github.com/hanyemil/dr-matthew-clinic (public)
 - **Release source:** the `releases` branch, written by `release-tool\Clinic-Release.exe` and pushed
   over SSH. Files: `latest.json`, `Clinic-App.exe`, `CHANGELOG.md`.
-- **Manifest:** `https://raw.githubusercontent.com/hanyemil/dr-matthew-clinic/releases/latest.json`
+- **Manifest:** `https://raw.githubusercontent.com/hanyemil/dr-matthew-clinic/refs/heads/releases/latest.json`
   ```json
-  { "version": "1.0.1", "tag": "v1.0.1", "file": "Clinic-App.exe",
-    "sha256": "…", "size": 3096xxxx, "date": "2026-12-22",
+  { "version": "1.0.2", "tag": "v1.0.2", "file": "Clinic-App.exe",
+    "sha256": "…", "size": 30969856, "date": "2026-12-22",
     "notes": ["point 1", "point 2"] }
   ```
+- **EXE download URL:** tag-pinned `https://raw.githubusercontent.com/hanyemil/dr-matthew-clinic/v<version>/Clinic-App.exe`
+  (a new path for every release, so the raw CDN can never serve the previous version's EXE).
 - **Where the app is stored:** `%APPDATA%\com.btech.clinic\Clinic-App.exe` (with its data:
   `clinic.sqlite3`, `tunnel\`, `whatsapp\`, `app-version.txt`). The launcher itself can sit
   anywhere — e.g. on the Desktop or in the project's `desktop\` folder.
@@ -25,9 +27,9 @@ Small WinForms window with a progress bar that keeps `Clinic-App.exe` up to date
 2. Reads `releases/latest.json` from `raw.githubusercontent.com` with a cache-busting query
    (no GitHub API, no token, no rate limit).
 3. If `version` is newer than the installed version, or `Clinic-App.exe` is missing →
-   downloads `releases/Clinic-App.exe?v=<version>` with a percentage progress bar, verifies the
-   `sha256` from the manifest, replaces `%APPDATA%\com.btech.clinic\Clinic-App.exe`, saves the
-   version, writes `update-notes.json` with the points, then starts the app.
+   downloads `v<version>/Clinic-App.exe` with a percentage progress bar, verifies the `sha256`
+   from the manifest, replaces `%APPDATA%\com.btech.clinic\Clinic-App.exe`, saves the version,
+   writes `update-notes.json` with the points, then starts the app.
 4. Up to date → starts `Clinic-App.exe` immediately.
 5. Offline / manifest or download fails / hash mismatch → starts the current `Clinic-App.exe` if
    present; otherwise shows the error and a **Try again** button. Errors go to

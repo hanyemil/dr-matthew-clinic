@@ -216,6 +216,12 @@ namespace ClinicRelease
                 RunGit(work, "-c user.name=\"Clinic Release\" -c user.email=\"hanyemil@users.noreply.github.com\" commit -q -m \"Release v" + version + "\"", log);
                 log("Pushing to GitHub over SSH (branch " + ReleasesBranch + ")…");
                 RunGit(work, "push -q --force origin HEAD:refs/heads/" + ReleasesBranch, log);
+                // Tag the release commit too: the launcher downloads Clinic-App.exe from the
+                // tag-pinned raw URL (vX.Y.Z), so a new version can never be served a stale
+                // CDN-cached EXE from the branch URL.
+                log("Tagging v" + version + "…");
+                RunGit(work, "-c user.name=\"Clinic Release\" -c user.email=\"hanyemil@users.noreply.github.com\" tag -a v" + version + " -m \"Release v" + version + "\"", log);
+                RunGit(work, "push -q origin refs/tags/v" + version, log);
                 log("DONE — v" + version + " is live: " + RawBase + "latest.json");
             }
             finally

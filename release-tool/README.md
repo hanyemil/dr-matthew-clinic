@@ -17,13 +17,16 @@ Small WinForms app for the developer to publish a new version of `Clinic-App.exe
 4. Force-pushes that branch with `git push --force origin HEAD:refs/heads/releases` to
    `git@github.com:hanyemil/dr-matthew-clinic.git` (SSH key `~/.ssh/id_ed25519`). Because the branch
    is always a single fresh commit, the repo stays ~30 MB instead of growing with every release.
-5. `main` branch (source/README) is not touched.
+5. Creates and pushes an annotated tag `vX.Y.Z` on that commit. The launcher downloads the EXE
+   from the tag-pinned raw URL (`.../vX.Y.Z/Clinic-App.exe`), so a new release always gets a fresh
+   CDN path and can never be served the previous EXE from cache.
+6. `main` branch (source/README) is not touched.
 
 ## What happens on clinic PCs
 
 1. `Clinic-Launcher.exe` reads `releases/latest.json` (no API, no token, no rate limit).
 2. If `version` is newer than `%APPDATA%\com.btech.clinic\app-version.txt` it downloads
-   `releases/Clinic-App.exe`, verifies the `sha256` from `latest.json`, replaces
+   `v<version>/Clinic-App.exe` (tag-pinned), verifies the `sha256` from `latest.json`, replaces
    `%APPDATA%\com.btech.clinic\Clinic-App.exe`, saves the version and writes
    `%APPDATA%\com.btech.clinic\update-notes.json` with your points.
 3. It starts the app; on its first run the app shows a message

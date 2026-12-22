@@ -253,7 +253,7 @@ namespace ClinicLauncher
         /// </summary>
         private ReleaseInfo FetchLatestRelease()
         {
-            string url = "https://raw.githubusercontent.com/" + RepoOwner + "/" + RepoName + "/releases/latest.json?t=" + DateTime.UtcNow.Ticks;
+            string url = "https://raw.githubusercontent.com/" + RepoOwner + "/" + RepoName + "/refs/heads/releases/latest.json?t=" + DateTime.UtcNow.Ticks;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = UserAgent;
             req.Timeout = 15000;
@@ -287,8 +287,12 @@ namespace ClinicLauncher
                     if (s.Length > 0) info.Notes.Add(s);
                 }
             }
-            // Version in the query string so the CDN never serves an older EXE for the same URL.
-            info.AssetUrl = "https://raw.githubusercontent.com/" + RepoOwner + "/" + RepoName + "/releases/" + file + "?v=" + Uri.EscapeDataString(info.Version);
+            // Download from the tag-pinned URL (vX.Y.Z): a brand-new path for every release, so
+            // raw.githubusercontent's CDN can never hand out the previous version's EXE.
+            string tag = "v" + info.Version;
+            object tagObj;
+            if (root.TryGetValue("tag", out tagObj) && tagObj != null && tagObj.ToString().Trim().Length > 0) tag = tagObj.ToString().Trim();
+            info.AssetUrl = "https://raw.githubusercontent.com/" + RepoOwner + "/" + RepoName + "/" + Uri.EscapeDataString(tag) + "/" + file;
             return info;
         }
 

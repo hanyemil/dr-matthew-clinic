@@ -35,7 +35,7 @@ like (Desktop, `C:\Clinic\`, …).
    `https://raw.githubusercontent.com/hanyemil/dr-matthew-clinic/releases/latest.json`
    (no GitHub API, no token, no rate limit). If `version` is newer than
    `%APPDATA%\com.btech.clinic\app-version.txt` (or `Clinic-App.exe` is missing) it downloads
-   `releases/Clinic-App.exe`, checks the `sha256`, replaces the EXE, saves the version, writes
+   `v<version>/Clinic-App.exe` (tag-pinned), checks the `sha256`, replaces the EXE, saves the version, writes
    `update-notes.json`, and starts the app.
 4. On its first run after the update the app shows **«ما الجديد في الإصدار X»** with the points
    as a bullet list, then removes the pending file. (A headless `--server` start leaves the notes
@@ -50,7 +50,7 @@ like (Desktop, `C:\Clinic\`, …).
 |---|---|
 | `launcher/` | `ClinicLauncher.cs`, `build.ps1`, `Clinic-Launcher.exe` — updater/launcher (C# WinForms, .NET Framework 4.x) |
 | `release-tool/` | `ReleasePublisher.cs`, `build.ps1`, `Clinic-Release.exe` — version + notes + SSH upload tool |
-| `releases` branch | `latest.json`, `Clinic-App.exe`, `CHANGELOG.md` — written only by `Clinic-Release.exe` |
+| `releases` branch + `vX.Y.Z` tags | `latest.json`, `Clinic-App.exe`, `CHANGELOG.md` — written only by `Clinic-Release.exe` |
 
 `main` holds the tools' source; `releases` holds the published app (always one fresh commit, so the
 repo stays ~30 MB).
