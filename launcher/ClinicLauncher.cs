@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Dr. Matthew Clinic Launcher")]
@@ -239,45 +238,50 @@ namespace ClinicLauncher
             return 0;
         }
 
+        /// <summary>
+        /// Reads the newest release without using the GitHub API (no rate limits, no token):
+        /// https://github.com/OWNER/REPO/releases/latest redirects to .../releases/tag/&lt;tag&gt;.
+        /// The asset itself is downloaded from .../releases/latest/download/Clinic-App.exe.
+        /// </summary>
         private ReleaseInfo FetchLatestRelease()
         {
-            string api = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/releases/latest";
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(api);
+            string url = "https://github.com/" + RepoOwner + "/" + RepoName + "/releases/latest";
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = UserAgent;
-            req.Accept = "application/vnd.github+json";
+            req.AllowAutoRedirect = false;
             req.Timeout = 15000;
             req.ReadWriteTimeout = 15000;
-            string text;
-            using (WebResponse resp = req.GetResponse())
-            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            string location = null;
+            try
             {
-                text = sr.ReadToEnd();
-            }
-            JavaScriptSerializer js = new JavaScriptSerializer();
-            js.MaxJsonLength = 4 * 1024 * 1024;
-            Dictionary<string, object> root = (Dictionary<string, object>)js.DeserializeObject(text);
-            ReleaseInfo info = new ReleaseInfo();
-            object tag;
-            if (root.TryGetValue("tag_name", out tag) && tag != null) info.Version = tag.ToString().Trim().TrimStart('v', 'V');
-            if (string.IsNullOrEmpty(info.Version)) throw new Exception("release has no tag_name");
-            object assetsObj;
-            if (root.TryGetValue("assets", out assetsObj) && assetsObj is object[])
-            {
-                foreach (object o in (object[])assetsObj)
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 {
-                    Dictionary<string, object> a = o as Dictionary<string, object>;
-                    if (a == null) continue;
-                    object name;
-                    object url;
-                    a.TryGetValue("name", out name);
-                    a.TryGetValue("browser_download_url", out url);
-                    if (name != null && url != null && string.Equals(name.ToString(), AppExeName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        info.AssetUrl = url.ToString();
-                        break;
-                    }
+                    location = resp.Headers["Location"];
                 }
             }
+            catch (WebException wex)
+            {
+                HttpWebResponse er = wex.Response as HttpWebResponse;
+                if (er != null && (int)er.StatusCode >= 300 && (int)er.StatusCode < 400)
+                {
+                    location = er.Headers["Location"];
+                }
+                else
+                {
+                    throw;
+                }
+            }
+            if (string.IsNullOrEmpty(location)) throw new Exception("no redirect from releases/latest");
+            int idx = location.IndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) throw new Exception("no release tag in redirect: " + location);
+            string tag = location.Substring(idx + 5);
+            int cut = tag.IndexOfAny(new char[] { '?', '#', '/' });
+            if (cut >= 0) tag = tag.Substring(0, cut);
+            tag = Uri.UnescapeDataString(tag).Trim();
+            if (tag.Length == 0) throw new Exception("empty release tag");
+            ReleaseInfo info = new ReleaseInfo();
+            info.Version = tag.TrimStart('v', 'V');
+            info.AssetUrl = "https://github.com/" + RepoOwner + "/" + RepoName + "/releases/latest/download/" + AppExeName;
             return info;
         }
 
