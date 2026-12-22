@@ -8,7 +8,7 @@ $out = Join-Path $here 'Clinic-Launcher.exe'
 $src = Join-Path $here 'ClinicLauncher.cs'
 $ico = Join-Path $here 'app.ico'
 
-$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll')
+$refs = @('System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll')
 $argsList = @('/nologo', '/target:winexe', '/optimize+', "/out:$out")
 if (Test-Path $ico) { $argsList += "/win32icon:$ico" }
 foreach ($r in $refs) { $argsList += "/r:$r" }

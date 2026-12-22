@@ -1,21 +1,15 @@
-# Dr. Matthew Clinic — desktop app releases
+# Dr. Matthew Clinic — desktop app releases & tools
 
 Windows desktop app for Dr. Matthew Clinic (patients, appointments, queue, ledger, prescriptions,
-WhatsApp, phone access) in a single `Clinic-App.exe` plus a small `Clinic-Launcher.exe` that keeps
-it updated from this repository's **Releases**.
+WhatsApp, phone access) in a single `Clinic-App.exe`, a small `Clinic-Launcher.exe` that keeps it
+updated, and `Clinic-Release.exe` for publishing new versions over SSH.
 
-## Download
+## Download (clinic PC)
 
-Open the [latest release](../../releases/latest) and download:
-
-| File | What it is |
-|---|---|
-| `Clinic-Launcher.exe` | Small launcher (~66 KB). Put it anywhere you like (e.g. on the Desktop). |
-| `Clinic-App.exe` | The clinic app (~29.5 MB). The launcher downloads/replaces this file automatically. |
-
-On a new PC you only need `Clinic-Launcher.exe`: run it and it downloads the latest
-`Clinic-App.exe` into `%APPDATA%\com.btech.clinic\`, shows a progress bar, then starts it.
-No installer, no .NET download, no Node, no tunnel folder needed (Windows 10/11).
+You only need the launcher: grab `Clinic-Launcher.exe` from the `launcher/` folder of this repo
+(or from the old Releases page) and run it. It downloads the latest `Clinic-App.exe` into
+`%APPDATA%\com.btech.clinic\`, shows a progress bar, then starts it. Put the launcher wherever you
+like (Desktop, `C:\Clinic\`, …).
 
 ## Where things are stored
 
@@ -23,49 +17,57 @@ No installer, no .NET download, no Node, no tunnel folder needed (Windows 10/11)
 
 | Item | Notes |
 |---|---|
-| `Clinic-App.exe` | The app — downloaded/updated here by the launcher (temporary name `Clinic-App.exe.download`) |
+| `Clinic-App.exe` | The app — downloaded/updated here by the launcher (`Clinic-App.exe.download` while downloading) |
 | `app-version.txt` | Installed version, written by the launcher |
+| `update-notes.json` | Pending "What's new" points written by the launcher; shown once by the app on its first run, then deleted |
 | `launcher.log` | Only created if the launcher hits an error |
 | `clinic.sqlite3` | Database (created empty on a new PC; restore a backup to load existing data) |
 | `tunnel\cloudflared.exe` | Extracted from the EXE (phone access via Cloudflare Quick Tunnel) |
 | `whatsapp\wa-bundle.cjs` + `whatsapp\auth\` | WhatsApp service bundle + linked session (runs with the PC's Node 22.13+/24; if Node is not installed the EXE downloads the official `node.exe` once into `whatsapp\node.exe`) |
 
-## How the launcher works
+## How updates work
 
-1. If `Clinic-App.exe` is already running, it brings that window to the front and exits.
-2. Reads `%APPDATA%\com.btech.clinic\app-version.txt` (installed version).
-3. Asks GitHub for the latest release here via the plain
-   `https://github.com/hanyemil/dr-matthew-clinic/releases/latest` redirect (no API, no token, no
-   rate limit).
-4. If the release tag is newer (or `%APPDATA%\com.btech.clinic\Clinic-App.exe` is missing) it
-   downloads the asset `Clinic-App.exe` from `releases/latest/download/Clinic-App.exe` into
-   `%APPDATA%\com.btech.clinic\Clinic-App.exe.download` with a progress bar, replaces
-   `Clinic-App.exe`, saves the new version and starts it. (A `Clinic-App.exe` still sitting next to
-   the launcher from the old layout is moved into `%APPDATA%\com.btech.clinic\` first.)
-5. Offline (or if GitHub is unreachable) it just starts the current `Clinic-App.exe`.
-6. If anything fails and no local app exists, it shows the error with a **Try again** button.
-   Errors are logged to `%APPDATA%\com.btech.clinic\launcher.log`.
+1. The developer runs `release-tool\Clinic-Release.exe`, types the new version and the
+   **What's new** points (one per line) and presses **Publish release**.
+2. The tool builds a fresh single-commit `releases` branch (`Clinic-App.exe`, `latest.json`,
+   `CHANGELOG.md`) and force-pushes it to this repo **over SSH** (no token needed).
+3. `Clinic-Launcher.exe` on each clinic PC reads
+   `https://raw.githubusercontent.com/hanyemil/dr-matthew-clinic/releases/latest.json`
+   (no GitHub API, no token, no rate limit). If `version` is newer than
+   `%APPDATA%\com.btech.clinic\app-version.txt` (or `Clinic-App.exe` is missing) it downloads
+   `releases/Clinic-App.exe`, checks the `sha256`, replaces the EXE, saves the version, writes
+   `update-notes.json`, and starts the app.
+4. On its first run after the update the app shows **«ما الجديد في الإصدار X»** with the points
+   as a bullet list, then removes the pending file. (A headless `--server` start leaves the notes
+   for the next normal GUI start.)
+5. Offline / GitHub unreachable → the launcher starts the current `Clinic-App.exe`; if there is
+   none it shows the error with a **Try again** button (errors go to `launcher.log`).
+6. If the app is already running, the launcher just brings its window to the front.
 
-The launcher contains no tokens or secrets — this repository is public and read anonymously.
+## Repository layout
 
-## Publishing an update
+| Path | What |
+|---|---|
+| `launcher/` | `ClinicLauncher.cs`, `build.ps1`, `Clinic-Launcher.exe` — updater/launcher (C# WinForms, .NET Framework 4.x) |
+| `release-tool/` | `ReleasePublisher.cs`, `build.ps1`, `Clinic-Release.exe` — version + notes + SSH upload tool |
+| `releases` branch | `latest.json`, `Clinic-App.exe`, `CHANGELOG.md` — written only by `Clinic-Release.exe` |
 
-1. Bump the version and rebuild `Clinic-App.exe` (see the clinic project's `desktop\README.md`).
-2. On GitHub: **Releases → Draft a new release**, choose a new tag (e.g. `v1.0.1`), attach
-   `Clinic-App.exe` as an asset (the file name must be exactly `Clinic-App.exe`), publish.
-3. Launchers on clinic PCs see the newer tag on their next start, download the new EXE into
-   `%APPDATA%\com.btech.clinic\` and run it.
+`main` holds the tools' source; `releases` holds the published app (always one fresh commit, so the
+repo stays ~30 MB).
 
-The version comparison is numeric on the tag (e.g. `v1.0.10` > `v1.0.9`); the installed version is
-kept in `%APPDATA%\com.btech.clinic\app-version.txt`.
+## Building the tools
 
-## Launcher source
-
-`launcher/ClinicLauncher.cs` (C# 5 / WinForms, .NET Framework 4.x) and `launcher/build.ps1`:
+Both are compiled with the built-in .NET Framework compiler — no Visual Studio or SDK:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File launcher\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File release-tool\build.ps1
 ```
 
-Compiled with the built-in `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` — no Visual
-Studio or SDK needed. Repository/asset names are constants at the top of `LauncherForm`.
+Publishing requires `git` with SSH access to GitHub (`ssh -T git@github.com` → `Hi hanyemil!`).
+
+## Release tool CLI (automation)
+
+```powershell
+release-tool\Clinic-Release.exe --publish --version 1.0.2 --exe path\to\Clinic-App.exe --notes-file notes.txt
+```

@@ -6,8 +6,10 @@ using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Dr. Matthew Clinic Launcher")]
@@ -64,6 +66,8 @@ namespace ClinicLauncher
         {
             public string Version;
             public string AssetUrl;
+            public string Sha256;
+            public List<string> Notes = new List<string>();
         }
 
         public LauncherForm()
@@ -241,50 +245,77 @@ namespace ClinicLauncher
         }
 
         /// <summary>
-        /// Reads the newest release without using the GitHub API (no rate limits, no token):
-        /// https://github.com/OWNER/REPO/releases/latest redirects to .../releases/tag/&lt;tag&gt;.
-        /// The asset itself is downloaded from .../releases/latest/download/Clinic-App.exe.
+        /// Reads the release manifest published by the release tool (pushed over SSH to the
+        /// "releases" branch of the repo) — no GitHub API, no token, no rate limits:
+        ///   https://raw.githubusercontent.com/OWNER/REPO/releases/latest.json
+        ///   { "version": "1.1.0", "file": "Clinic-App.exe", "sha256": "...",
+        ///     "notes": ["point 1", "point 2"] }
         /// </summary>
         private ReleaseInfo FetchLatestRelease()
         {
-            string url = "https://github.com/" + RepoOwner + "/" + RepoName + "/releases/latest";
+            string url = "https://raw.githubusercontent.com/" + RepoOwner + "/" + RepoName + "/releases/latest.json?t=" + DateTime.UtcNow.Ticks;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = UserAgent;
-            req.AllowAutoRedirect = false;
             req.Timeout = 15000;
             req.ReadWriteTimeout = 15000;
-            string location = null;
+            req.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+            string text;
+            using (WebResponse resp = req.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                text = sr.ReadToEnd();
+            }
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            js.MaxJsonLength = 4 * 1024 * 1024;
+            Dictionary<string, object> root = (Dictionary<string, object>)js.DeserializeObject(text);
+            ReleaseInfo info = new ReleaseInfo();
+            object v;
+            if (root.TryGetValue("version", out v) && v != null) info.Version = v.ToString().Trim().TrimStart('v', 'V');
+            if (string.IsNullOrEmpty(info.Version)) throw new Exception("latest.json has no version");
+            object sha;
+            if (root.TryGetValue("sha256", out sha) && sha != null) info.Sha256 = sha.ToString().Trim().ToLowerInvariant();
+            string file = AppExeName;
+            object f;
+            if (root.TryGetValue("file", out f) && f != null && f.ToString().Trim().Length > 0) file = f.ToString().Trim();
+            object notesObj;
+            if (root.TryGetValue("notes", out notesObj) && notesObj is object[])
+            {
+                foreach (object o in (object[])notesObj)
+                {
+                    if (o == null) continue;
+                    string s = o.ToString().Trim();
+                    if (s.Length > 0) info.Notes.Add(s);
+                }
+            }
+            // Version in the query string so the CDN never serves an older EXE for the same URL.
+            info.AssetUrl = "https://raw.githubusercontent.com/" + RepoOwner + "/" + RepoName + "/releases/" + file + "?v=" + Uri.EscapeDataString(info.Version);
+            return info;
+        }
+
+        private static string Sha256OfFile(string path)
+        {
+            using (FileStream fs = File.OpenRead(path))
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(fs);
+                StringBuilder sb = new StringBuilder();
+                foreach (byte b in hash) sb.Append(b.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        /// <summary>Hands the release notes to the app: it shows them once on its first run.</summary>
+        private void WritePendingNotes(ReleaseInfo latest)
+        {
             try
             {
-                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-                {
-                    location = resp.Headers["Location"];
-                }
+                Dictionary<string, object> payload = new Dictionary<string, object>();
+                payload["version"] = latest.Version;
+                payload["notes"] = latest.Notes;
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                File.WriteAllText(Path.Combine(dataDir, "update-notes.json"), js.Serialize(payload), new UTF8Encoding(false));
             }
-            catch (WebException wex)
-            {
-                HttpWebResponse er = wex.Response as HttpWebResponse;
-                if (er != null && (int)er.StatusCode >= 300 && (int)er.StatusCode < 400)
-                {
-                    location = er.Headers["Location"];
-                }
-                else
-                {
-                    throw;
-                }
-            }
-            if (string.IsNullOrEmpty(location)) throw new Exception("no redirect from releases/latest");
-            int idx = location.IndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
-            if (idx < 0) throw new Exception("no release tag in redirect: " + location);
-            string tag = location.Substring(idx + 5);
-            int cut = tag.IndexOfAny(new char[] { '?', '#', '/' });
-            if (cut >= 0) tag = tag.Substring(0, cut);
-            tag = Uri.UnescapeDataString(tag).Trim();
-            if (tag.Length == 0) throw new Exception("empty release tag");
-            ReleaseInfo info = new ReleaseInfo();
-            info.Version = tag.TrimStart('v', 'V');
-            info.AssetUrl = "https://github.com/" + RepoOwner + "/" + RepoName + "/releases/latest/download/" + AppExeName;
-            return info;
+            catch (Exception ex) { LogError("notes write failed: " + ex.Message); }
         }
 
         private void Download(string url, string dest, string version)
@@ -442,6 +473,28 @@ namespace ClinicLauncher
                     return;
                 }
 
+                // Verify the download against the sha256 from latest.json before touching the app.
+                if (!string.IsNullOrEmpty(latest.Sha256))
+                {
+                    string actual = Sha256OfFile(tmp);
+                    if (!string.Equals(actual, latest.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LogError("sha256 mismatch: expected " + latest.Sha256 + " got " + actual);
+                        try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                        if (File.Exists(targetExe))
+                        {
+                            SetStatus("Update file was corrupted — starting the current version…", 100);
+                            Thread.Sleep(900);
+                            LaunchAndClose();
+                        }
+                        else
+                        {
+                            ShowError("The downloaded update file is corrupted. Try again.");
+                        }
+                        return;
+                    }
+                }
+
                 // Replace the app exe (the app is not running — checked at the start).
                 try
                 {
@@ -465,6 +518,8 @@ namespace ClinicLauncher
                     return;
                 }
                 try { File.WriteAllText(versionFile, latest.Version, new UTF8Encoding(false)); } catch { }
+                // The app shows these points once, on its first run after the update.
+                WritePendingNotes(latest);
 
                 SetStatus("Updated to v" + latest.Version + ". Starting…", 100);
                 Thread.Sleep(500);
