@@ -69,11 +69,13 @@ namespace ClinicLauncher
         public LauncherForm()
         {
             baseDir = Path.GetDirectoryName(Application.ExecutablePath);
-            targetExe = Path.Combine(baseDir, AppExeName);
+            // The app lives with its data in %APPDATA%\com.btech.clinic\ (Clinic-App.exe,
+            // clinic.sqlite3, tunnel\, whatsapp\, app-version.txt). The launcher can sit anywhere.
             dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "com.btech.clinic");
+            try { Directory.CreateDirectory(dataDir); } catch { }
+            targetExe = Path.Combine(dataDir, AppExeName);
             versionFile = Path.Combine(dataDir, "app-version.txt");
             logFile = Path.Combine(dataDir, "launcher.log");
-            try { Directory.CreateDirectory(dataDir); } catch { }
 
             Text = "Dr. Matthew Clinic";
             ClientSize = new Size(440, 210);
@@ -328,7 +330,7 @@ namespace ClinicLauncher
         {
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = targetExe;
-            psi.WorkingDirectory = baseDir;
+            psi.WorkingDirectory = dataDir;
             psi.UseShellExecute = true;
             Process.Start(psi);
             Thread.Sleep(200);
@@ -362,6 +364,17 @@ namespace ClinicLauncher
                     CloseLauncher();
                     return;
                 }
+
+                // One-time migration from the old layout (Clinic-App.exe next to the launcher).
+                try
+                {
+                    string legacy = Path.Combine(baseDir, AppExeName);
+                    if (!File.Exists(targetExe) && File.Exists(legacy) && !string.Equals(legacy, targetExe, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Move(legacy, targetExe);
+                    }
+                }
+                catch (Exception ex) { LogError("migrate failed: " + ex.Message); }
 
                 string installed = ReadInstalledVersion();
                 ReleaseInfo latest = null;
